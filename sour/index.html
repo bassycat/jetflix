@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Koltukta TV • YouTube • Arkadaşa Armağan</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Courier New', Courier, monospace;
+      background: #000;
+    }
+    #blocker {
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 0, 0, 0.8);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      color: #fff;
+      text-align: center;
+      cursor: pointer;
+      z-index: 10;
+      transition: opacity 0.3s;
+    }
+    #instructions {
+      background: rgba(0, 0, 0, 0.8);
+      padding: 25px 35px;
+      border: 2px solid #aa2222;
+      border-radius: 12px;
+      box-shadow: 0 0 30px rgba(255, 0, 0, 0.5);
+      letter-spacing: 2px;
+    }
+    #instructions h1 {
+      margin: 0 0 15px;
+      font-size: 2.5rem;
+      color: #ff4444;
+      text-shadow: 0 0 10px #f00;
+    }
+    #instructions p {
+      margin: 8px 0;
+      font-size: 1.2rem;
+    }
+    .key {
+      display: inline-block;
+      background: #333;
+      border: 1px solid #888;
+      border-radius: 4px;
+      padding: 2px 8px;
+      margin: 2px;
+      font-weight: bold;
+    }
+    #video-controls {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: rgba(0, 0, 0, 0.85);
+      border: 1px solid #aa2222;
+      border-radius: 8px;
+      padding: 10px 20px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      box-shadow: 0 0 20px rgba(255, 0, 0, 0.3);
+    }
+    #video-controls input {
+      background: #222;
+      border: 1px solid #555;
+      color: #ddd;
+      padding: 8px 12px;
+      border-radius: 4px;
+      font-family: inherit;
+      width: 300px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+    #video-controls button {
+      background: #aa2222;
+      border: none;
+      color: white;
+      padding: 8px 18px;
+      border-radius: 4px;
+      font-family: inherit;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    #video-controls button:hover {
+      background: #cc3333;
+    }
+    #video-controls span {
+      color: #aaa;
+      font-size: 0.8rem;
+      margin-left: 5px;
+    }
+    #tv-overlay {
+      position: absolute;
+      pointer-events: none;
+      z-index: 5;
+      display: none;
+      overflow: hidden;
+      background: black;
+      transform-origin: 0 0;
+    }
+    #tv-overlay iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body>
+  <div id="blocker">
+    <div id="instructions">
+      <h1>📺 KOLTUK + TV</h1>
+      <p>Karanlık bir odadasın, tek ışık televizyon.</p>
+      <p><span class="key">FARE</span> ile etrafa bak</p>
+      <p style="margin-top:20px; color:#ff8888;">▶ Oynamak için TIKLA</p>
+    </div>
+  </div>
+
+  <div id="video-controls">
+    <input type="text" id="youtube-url" placeholder="YouTube linki (örn: https://youtu.be/...)" value="https://youtu.be/dQw4w9WgXcQ">
+    <button id="play-btn">▶ Oynat</button>
+    <span>🎥 TV'de oynar</span>
+  </div>
+
+  <div id="tv-overlay">
+    <div id="youtube-player"></div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+    // ───────────────────────────────────
+    // SAHNE, KAMERA, RENDERER
+    // ───────────────────────────────────
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x050505);
+    scene.fog = new THREE.FogExp2(0x050505, 0.02);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 1.1, 0.1);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    document.body.appendChild(renderer.domElement);
+
+    // ───────────────────────────────────
+    // IŞIKLANDIRMA (SADECE TELEVİZYON - BÜYÜK EKRAN İÇİN GÜÇLENDİRİLDİ)
+    // ───────────────────────────────────
+    const tvLight = new THREE.PointLight(0xaaccff, 6.0, 12); // şiddet ve menzil artırıldı
+    tvLight.position.set(0, 1.8, -2.7); // TV'nin yeni boyutuna göre yaklaşık ekran merkezi
+    scene.add(tvLight);
+
+    // ───────────────────────────────────
+    // ZEMİN (KOYU KÜRKLÜ HALI)
+    // ───────────────────────────────────
+    const carpetCanvas = document.createElement('canvas');
+    carpetCanvas.width = 512;
+    carpetCanvas.height = 512;
+    const cctx = carpetCanvas.getContext('2d');
+    cctx.fillStyle = '#111111';
+    cctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 8000; i++) {
+      const x = Math.random() * 512;
+      const y = Math.random() * 512;
+      const length = 2 + Math.random() * 8;
+      const angle = Math.random() * Math.PI * 2;
+      const dx = Math.cos(angle) * length;
+      const dy = Math.sin(angle) * length;
+      const gray = 20 + Math.floor(Math.random() * 40);
+      cctx.strokeStyle = `rgb(${gray},${gray},${gray})`;
+      cctx.lineWidth = 0.5 + Math.random() * 1.5;
+      cctx.beginPath();
+      cctx.moveTo(x, y);
+      cctx.lineTo(x + dx, y + dy);
+      cctx.stroke();
+    }
+    for (let i = 0; i < 300; i++) {
+      const x = Math.random() * 512;
+      const y = Math.random() * 512;
+      const r = 2 + Math.random() * 8;
+      const gray = 5 + Math.floor(Math.random() * 20);
+      cctx.fillStyle = `rgb(${gray},${gray},${gray})`;
+      cctx.beginPath();
+      cctx.arc(x, y, r, 0, Math.PI * 2);
+      cctx.fill();
+    }
+    const carpetTex = new THREE.CanvasTexture(carpetCanvas);
+    carpetTex.wrapS = THREE.RepeatWrapping;
+    carpetTex.wrapT = THREE.RepeatWrapping;
+    carpetTex.repeat.set(8, 8);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.95, metalness: 0.0 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = 0;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // ───────────────────────────────────
+    // ODA DUVARLARI
+    // ───────────────────────────────────
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9, metalness: 0.1 });
+    const roomW = 7, roomD = 7, roomH = 3, wallT = 0.2;
+    const addWall = (x, y, z, w, h, d) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+      mesh.position.set(x, y, z);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      scene.add(mesh);
+    };
+    addWall(0, roomH/2, roomD/2, roomW, roomH, wallT);
+    addWall(0, roomH/2, -roomD/2, roomW, roomH, wallT);
+    addWall(-roomW/2, roomH/2, 0, wallT, roomH, roomD);
+    addWall(roomW/2, roomH/2, 0, wallT, roomH, roomD);
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 }));
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, roomH, 0);
+    ceiling.receiveShadow = true;
+    scene.add(ceiling);
+
+    // ───────────────────────────────────
+    // KOLTUK
+    // ───────────────────────────────────
+    const chair = new THREE.Group();
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x4a2c2c, roughness: 0.8 });
+    chair.add(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.8), seatMat)).position.y = 0.35;
+    const backMat = new THREE.MeshStandardMaterial({ color: 0x3a2020, roughness: 0.8 });
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.65, 0.2), backMat);
+    back.position.set(0, 0.8, 0.38);
+    chair.add(back);
+    const armMat = new THREE.MeshStandardMaterial({ color: 0x2a1818, roughness: 0.7 });
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.65), armMat);
+    armL.position.set(-0.52, 0.6, 0.02);
+    chair.add(armL);
+    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.65), armMat);
+    armR.position.set(0.52, 0.6, 0.02);
+    chair.add(armR);
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5, metalness: 0.7 });
+    [[-0.35,0.15,0.3],[0.35,0.15,0.3],[-0.35,0.15,-0.3],[0.35,0.15,-0.3]].forEach(p => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,0.3,6), legMat);
+      leg.position.set(p[0],p[1],p[2]);
+      chair.add(leg);
+    });
+    chair.position.set(0, 0, 0);
+    scene.add(chair);
+
+    // ───────────────────────────────────
+    // TELEVİZYON (BOYUT İKİ KATINA ÇIKARILDI)
+    // ───────────────────────────────────
+    const tvGroup = new THREE.Group();
+    const caseMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.5, metalness: 0.6 });
+    const tvCase = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.15), caseMat);
+    tvCase.position.set(0, 0.9, 0);
+    tvGroup.add(tvCase);
+    
+    const screenGeo = new THREE.PlaneGeometry(1.25, 0.78);
+    const screenMesh = new THREE.Mesh(screenGeo, new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.3, metalness: 0.1 }));
+    screenMesh.position.set(0, 0.9, 0.08);
+    screenMesh.name = "tvScreen";
+    tvGroup.add(screenMesh);
+    
+    const standMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.4, metalness: 0.8 });
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.35,0.4,8), standMat);
+    stand.position.set(0, 0.25, 0);
+    tvGroup.add(stand);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.4,0.1,8), standMat);
+    base.position.set(0, 0.1, 0);
+    tvGroup.add(base);
+    
+    // TV boyutunu iki katına çıkar
+    tvGroup.scale.set(2, 2, 2);
+    // Konum aynı kalır (scale group pozisyonunu etkilemez)
+    tvGroup.position.set(0, 0, -2.7);
+    scene.add(tvGroup);
+
+    // ───────────────────────────────────
+    // YOUTUBE PLAYER VE OVERLAY
+    // ───────────────────────────────────
+    const overlay = document.getElementById('tv-overlay');
+    const urlInput = document.getElementById('youtube-url');
+    const playBtn = document.getElementById('play-btn');
+    let player = null;
+    let currentVideoId = 'dQw4w9WgXcQ';
+
+    function onYouTubeIframeAPIReady() {
+      player = new YT.Player('youtube-player', {
+        videoId: currentVideoId,
+        width: '100%',
+        height: '100%',
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          modestbranding: 1,
+          rel: 0,
+          showinfo: 0,
+          iv_load_policy: 3,
+          fs: 0,
+          disablekb: 1,
+        },
+        events: {
+          'onReady': () => { overlay.style.display = 'block'; },
+          'onError': () => { overlay.style.display = 'none'; }
+        }
+      });
+    }
+
+    function extractVideoId(url) {
+      const patterns = [
+        /(?:https?:\/\/)?(?:www\.)?youtube\.com\/watch\?v=([^&]+)/,
+        /(?:https?:\/\/)?(?:www\.)?youtu\.be\/([^?]+)/,
+        /(?:https?:\/\/)?(?:www\.)?youtube\.com\/embed\/([^/?]+)/
+      ];
+      for (let p of patterns) {
+        const match = url.match(p);
+        if (match) return match[1];
+      }
+      return null;
+    }
+
+    playBtn.addEventListener('click', () => {
+      const inputUrl = urlInput.value.trim();
+      const id = extractVideoId(inputUrl);
+      if (id) {
+        currentVideoId = id;
+        if (player && player.loadVideoById) {
+          player.loadVideoById(id);
+          overlay.style.display = 'block';
+        } else {
+          if (player) player.destroy();
+          player = new YT.Player('youtube-player', {
+            videoId: id,
+            width: '100%',
+            height: '100%',
+            playerVars: {
+              autoplay: 1,
+              controls: 0,
+              modestbranding: 1,
+              rel: 0,
+              showinfo: 0,
+              iv_load_policy: 3,
+              fs: 0,
+              disablekb: 1,
+            },
+            events: {
+              'onReady': () => { overlay.style.display = 'block'; },
+              'onError': () => { overlay.style.display = 'none'; }
+            }
+          });
+        }
+      } else {
+        alert('Geçerli bir YouTube linki girin.');
+      }
+    });
+
+    // Projektif matris hesaplama
+    function computePerspectiveMatrix(src, dst) {
+      const a = [];
+      const b = [];
+      for (let i = 0; i < 4; i++) {
+        const x = src[i*2];
+        const y = src[i*2+1];
+        const X = dst[i*2];
+        const Y = dst[i*2+1];
+        a.push([x, y, 1, 0, 0, 0, -x*X, -y*X]);
+        a.push([0, 0, 0, x, y, 1, -x*Y, -y*Y]);
+        b.push(X, Y);
+      }
+      const n = 8;
+      for (let i = 0; i < n; i++) {
+        let maxRow = i;
+        for (let j = i+1; j < n; j++) if (Math.abs(a[j][i]) > Math.abs(a[maxRow][i])) maxRow = j;
+        [a[i], a[maxRow]] = [a[maxRow], a[i]];
+        [b[i], b[maxRow]] = [b[maxRow], b[i]];
+        const pivot = a[i][i];
+        if (Math.abs(pivot) < 1e-10) continue;
+        for (let j = i; j < n; j++) a[i][j] /= pivot;
+        b[i] /= pivot;
+        for (let j = 0; j < n; j++) {
+          if (j === i) continue;
+          const factor = a[j][i];
+          for (let k = i; k < n; k++) a[j][k] -= factor * a[i][k];
+          b[j] -= factor * b[i];
+        }
+      }
+      return [...b, 1];
+    }
+
+    function updateOverlayPosition() {
+      const screen = scene.getObjectByName('tvScreen');
+      if (!screen) return;
+      
+      screen.updateWorldMatrix(true, false);
+      const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion())).normalize();
+      const worldPos = screen.getWorldPosition(new THREE.Vector3());
+      
+      // Ekranın biraz önü (kameraya doğru) - offset de ölçeklendiği için 0.05*2=0.1 kullanılabilir
+      const offset = normal.clone().multiplyScalar(0.1);
+      const origin = worldPos.clone().add(offset);
+      
+      // Ekran boyutları (orijinal geometri * scale = 1.25*2 x 0.78*2 = 2.5 x 1.56)
+      const w = 1.25 * 2;
+      const h = 0.78 * 2;
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion())).normalize();
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion())).normalize();
+      
+      const corners = [
+        origin.clone().add(right.clone().multiplyScalar(-w/2)).add(up.clone().multiplyScalar(-h/2)),
+        origin.clone().add(right.clone().multiplyScalar( w/2)).add(up.clone().multiplyScalar(-h/2)),
+        origin.clone().add(right.clone().multiplyScalar( w/2)).add(up.clone().multiplyScalar( h/2)),
+        origin.clone().add(right.clone().multiplyScalar(-w/2)).add(up.clone().multiplyScalar( h/2))
+      ];
+      
+      const screenCoords = corners.map(v => {
+        const vec = v.clone().project(camera);
+        return {
+          x: (vec.x * 0.5 + 0.5) * window.innerWidth,
+          y: (-vec.y * 0.5 + 0.5) * window.innerHeight
+        };
+      });
+      
+      const orderedCoords = [
+        screenCoords[3], // sol üst
+        screenCoords[2], // sağ üst
+        screenCoords[1], // sağ alt
+        screenCoords[0]  // sol alt
+      ];
+      
+      const minX = Math.min(...orderedCoords.map(c => c.x));
+      const maxX = Math.max(...orderedCoords.map(c => c.x));
+      const minY = Math.min(...orderedCoords.map(c => c.y));
+      const maxY = Math.max(...orderedCoords.map(c => c.y));
+      
+      const overlayW = maxX - minX;
+      const overlayH = maxY - minY;
+      
+      if (overlayW <= 0 || overlayH <= 0) {
+        overlay.style.display = 'none';
+        return;
+      }
+      
+      overlay.style.width = overlayW + 'px';
+      overlay.style.height = overlayH + 'px';
+      
+      const src = [0, 0, overlayW, 0, overlayW, overlayH, 0, overlayH];
+      const dst = [
+        orderedCoords[0].x - minX, orderedCoords[0].y - minY,
+        orderedCoords[1].x - minX, orderedCoords[1].y - minY,
+        orderedCoords[2].x - minX, orderedCoords[2].y - minY,
+        orderedCoords[3].x - minX, orderedCoords[3].y - minY
+      ];
+      
+      const hVec = computePerspectiveMatrix(src, dst);
+      const m = [
+        hVec[0], hVec[3], 0, hVec[6],
+        hVec[1], hVec[4], 0, hVec[7],
+        0,       0,       1, 0,
+        hVec[2], hVec[5], 0, 1
+      ];
+      
+      overlay.style.transform = `matrix3d(${m.join(',')})`;
+      overlay.style.left = minX + 'px';
+      overlay.style.top = minY + 'px';
+    }
+
+    // ───────────────────────────────────
+    // FPS KONTROLLERİ
+    // ───────────────────────────────────
+    const controls = new PointerLockControls(camera, document.body);
+    const blocker = document.getElementById('blocker');
+    const instructions = document.getElementById('instructions');
+
+    blocker.addEventListener('click', () => controls.lock());
+    instructions.addEventListener('click', (e) => { e.stopPropagation(); controls.lock(); });
+
+    controls.addEventListener('lock', () => {
+      blocker.style.opacity = '0';
+      setTimeout(() => { blocker.style.display = 'none'; }, 300);
+    });
+    controls.addEventListener('unlock', () => {
+      blocker.style.display = 'flex';
+      blocker.style.opacity = '1';
+    });
+
+    // ───────────────────────────────────
+    // ANA DÖNGÜ
+    // ───────────────────────────────────
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      tvLight.intensity = 6.0 * (0.9 + Math.random() * 0.2);
+      updateOverlayPosition();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // YouTube API yükle
+    const tag = document.createElement('script');
+    tag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(tag);
+    window.onYouTubeIframeAPIReady = onYouTubeIframeAPIReady;
+
+    console.log('📺 Dev ekran modu aktif! TV 2 kat büyük, görüntü ve ışık güncellendi.');
+  </script>
+</body>
+</html>
